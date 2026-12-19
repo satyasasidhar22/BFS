@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   Heart, Search, PlusCircle, Settings, Play, Music, Download, Upload, Trash2, 
-  BookOpen, Globe, ArrowLeft, Edit3, WifiOff, Check, DownloadCloud, Loader2
+  BookOpen, Globe, ArrowLeft, Edit3, WifiOff, Check, DownloadCloud, Loader2, Sparkles
 } from 'lucide-react';
 import { 
   TELUGU_VOWELS, 
@@ -23,6 +23,7 @@ export default function App() {
   const [selectedLetter, setSelectedLetter] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showLikedOnly, setShowLikedOnly] = useState(false);
+  const [showWorshipOnly, setShowWorshipOnly] = useState(false);
   const [activeSong, setActiveSong] = useState(null);
   const [detailSong, setDetailSong] = useState(null);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -40,7 +41,7 @@ export default function App() {
   const t = translations[lang] || translations.te;
   const { requestWakeLock, releaseWakeLock } = useWakeLock();
 
-  // 1. Keep Screen Awake continuously while app is open / active
+  // Keep Screen Awake continuously while app is open / active
   useEffect(() => {
     let wakeLockSentinel = null;
 
@@ -101,16 +102,17 @@ export default function App() {
         setSongToEdit(null);
       } else if (showSettings) {
         setShowSettings(false);
-      } else if (selectedLetter || showLikedOnly || searchQuery.trim()) {
+      } else if (selectedLetter || showLikedOnly || showWorshipOnly || searchQuery.trim()) {
         setSelectedLetter(null);
         setShowLikedOnly(false);
+        setShowWorshipOnly(false);
         setSearchQuery('');
       }
     };
 
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
-  }, [detailSong, showFormModal, showSettings, selectedLetter, showLikedOnly, searchQuery]);
+  }, [detailSong, showFormModal, showSettings, selectedLetter, showLikedOnly, showWorshipOnly, searchQuery]);
 
   // Online / Offline monitor
   useEffect(() => {
@@ -155,7 +157,8 @@ export default function App() {
           singer: item.singer,
           audioBlob: item.audio_url,
           audioUrl: item.audio_url,
-          liked: item.liked || false
+          liked: item.liked || false,
+          isWorship: item.is_worship || false
         }));
 
         setSongs(normalizedSongs);
@@ -190,13 +193,17 @@ export default function App() {
     };
   }, []);
 
-  const isViewingSubpage = Boolean(selectedLetter || showLikedOnly || searchQuery.trim());
+  const isViewingSubpage = Boolean(selectedLetter || showLikedOnly || showWorshipOnly || searchQuery.trim());
+
+  const worshipLabel = lang === 'te' ? 'ఆరాధన పాటలు' : lang === 'hi' ? 'आराधना गीत' : 'Worship Songs';
 
   const filteredSongs = useMemo(() => {
     let result = songs;
 
     if (showLikedOnly) {
       result = result.filter(s => s.liked);
+    } else if (showWorshipOnly) {
+      result = result.filter(s => s.isWorship);
     } else if (selectedLetter) {
       result = result.filter(s => s.startingLetter === selectedLetter);
     }
@@ -210,7 +217,7 @@ export default function App() {
     }
 
     return result;
-  }, [songs, showLikedOnly, selectedLetter, searchQuery]);
+  }, [songs, showLikedOnly, showWorshipOnly, selectedLetter, searchQuery]);
 
   // Download song audio to IndexedDB for guaranteed offline playback
   const handleDownloadSongOffline = async (e, song) => {
@@ -233,7 +240,7 @@ export default function App() {
     }
   };
 
-  // 2. Auto-cache audio into IndexedDB on play if online and not yet cached
+  // Auto-cache audio into IndexedDB on play if online and not yet cached
   const handlePlaySong = (e, song) => {
     if (e && e.stopPropagation) e.stopPropagation();
     setActiveSong(song);
@@ -313,6 +320,28 @@ export default function App() {
     }
   };
 
+  // Worship Toggle in Cloud & Local Cache
+  const handleToggleWorship = async (id) => {
+    const target = songs.find(s => String(s.id) === String(id));
+    if (!target) return;
+    const newWorshipStatus = !target.isWorship;
+
+    const updatedSongs = songs.map(s => String(s.id) === String(id) ? { ...s, isWorship: newWorshipStatus } : s);
+    setSongs(updatedSongs);
+    await saveSongsOfflineCache(updatedSongs);
+
+    if (detailSong && String(detailSong.id) === String(id)) {
+      setDetailSong(prev => ({ ...prev, isWorship: newWorshipStatus }));
+    }
+
+    if (navigator.onLine) {
+      await supabase
+        .from('songs')
+        .update({ is_worship: newWorshipStatus })
+        .eq('id', id);
+    }
+  };
+
   // Helper: Upload Audio file to Supabase Storage
   const uploadAudioFile = async (file) => {
     if (!file) return null;
@@ -358,7 +387,8 @@ export default function App() {
           starting_letter: startingLetter,
           lyrics: formData.lyrics || '',
           singer: formData.singer || '',
-          audio_url: finalAudioUrl
+          audio_url: finalAudioUrl,
+          is_worship: formData.isWorship ?? songToEdit.isWorship ?? false
         })
         .eq('id', songToEdit.id);
       setSongToEdit(null);
@@ -371,7 +401,8 @@ export default function App() {
           lyrics: formData.lyrics || '',
           singer: formData.singer || '',
           audio_url: finalAudioUrl,
-          liked: false
+          liked: false,
+          is_worship: formData.isWorship || false
         }]);
     }
     await reloadSongs();
@@ -428,7 +459,8 @@ export default function App() {
               lyrics: s.lyrics || '',
               singer: s.singer || '',
               audio_url: s.audioUrl || s.audio_url || null,
-              liked: s.liked || false
+              liked: s.liked || false,
+              is_worship: s.isWorship || s.is_worship || false
             };
           });
 
@@ -606,6 +638,7 @@ export default function App() {
             onClick={() => {
               window.history.pushState({ view: 'liked' }, '');
               setShowLikedOnly(!showLikedOnly);
+              setShowWorshipOnly(false);
               setSelectedLetter(null);
             }}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all shadow-sm shrink-0 ${
@@ -616,6 +649,23 @@ export default function App() {
           >
             <Heart size={16} className={showLikedOnly ? 'fill-white' : 'text-rose-500'} />
             {t.likedSongs} ({songs.filter(s => s.liked).length})
+          </button>
+
+          <button
+            onClick={() => {
+              window.history.pushState({ view: 'worship' }, '');
+              setShowWorshipOnly(!showWorshipOnly);
+              setShowLikedOnly(false);
+              setSelectedLetter(null);
+            }}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all shadow-sm shrink-0 ${
+              showWorshipOnly 
+                ? 'bg-amber-500 text-slate-950' 
+                : 'bg-slate-900 border border-slate-800 text-slate-300'
+            }`}
+          >
+            <Sparkles size={16} className={showWorshipOnly ? 'fill-slate-950 text-slate-950' : 'text-amber-400'} />
+            {worshipLabel} ({songs.filter(s => s.isWorship).length})
           </button>
         </div>
 
@@ -661,9 +711,11 @@ export default function App() {
               <span>
                 {showLikedOnly 
                   ? `${t.likedSongs} (${filteredSongs.length})` 
-                  : selectedLetter 
-                    ? `${t.songsStartingWith.replace('{letter}', selectedLetter)} (${filteredSongs.length})` 
-                    : `Search Results (${filteredSongs.length})`}
+                  : showWorshipOnly
+                    ? `${worshipLabel} (${filteredSongs.length})`
+                    : selectedLetter 
+                      ? `${t.songsStartingWith.replace('{letter}', selectedLetter)} (${filteredSongs.length})` 
+                      : `Search Results (${filteredSongs.length})`}
               </span>
               <button 
                 onClick={handleGoBack} 
@@ -734,6 +786,19 @@ export default function App() {
                           <Edit3 size={17} />
                         </button>
 
+                        {/* Worship Toggle */}
+                        <button
+                          onClick={() => handleToggleWorship(song.id)}
+                          className="p-2 rounded-full hover:bg-slate-800 active:scale-90"
+                          aria-label="Worship"
+                          title={worshipLabel}
+                        >
+                          <Sparkles
+                            size={18}
+                            className={song.isWorship ? 'fill-amber-400 text-amber-400' : 'text-slate-500'}
+                          />
+                        </button>
+
                         {/* Like */}
                         <button
                           onClick={() => handleToggleLike(song.id)}
@@ -777,6 +842,7 @@ export default function App() {
           onClose={handleGoBack}
           onPlay={(s) => handlePlaySong(null, s)}
           onToggleLike={handleToggleLike}
+          onToggleWorship={handleToggleWorship}
           onEdit={handleOpenEdit}
           onDelete={handleDeleteSong}
           onDownload={handleDownloadSongOffline}
