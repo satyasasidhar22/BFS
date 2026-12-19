@@ -1,11 +1,12 @@
 import React from 'react';
-import { ArrowLeft, Play, Heart, Mic, Edit3, Trash2, DownloadCloud, Check, Loader2 } from 'lucide-react';
+import { ArrowLeft, Play, Heart, Mic, Edit3, Trash2, DownloadCloud, Check, Loader2, Sparkles } from 'lucide-react';
 
 export default function SongDetailsModal({ 
   song, 
   onClose, 
   onPlay, 
   onToggleLike, 
+  onToggleWorship,
   onEdit, 
   onDelete, 
   onDownload,
@@ -58,6 +59,18 @@ export default function SongDetailsModal({
                 )}
               </button>
             )}
+
+            {/* Worship Song Toggle */}
+            <button
+              onClick={() => onToggleWorship && onToggleWorship(song.id)}
+              className="p-2 hover:bg-blue-700 text-white rounded-full transition-colors active:scale-90"
+              title="Worship Song"
+            >
+              <Sparkles 
+                size={19} 
+                className={song.isWorship ? 'fill-amber-300 text-amber-300' : 'text-white'} 
+              />
+            </button>
 
             {/* Like Button */}
             <button
